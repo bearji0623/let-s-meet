@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}홈 — 만날까?{% endblock %}
+
+{% block content %}
+
+<!-- Welcome -->
+<div style="margin-bottom:20px;">
+  <h2 style="font-size:1.3rem;font-weight:800;">안녕하세요, {{ current_user.username }}님 👋</h2>
+  <p class="text-muted text-sm mt-4">모임 날짜를 함께 맞춰보세요</p>
+</div>
+
+<!-- Create Button -->
+<a href="{{ url_for('create_room') }}" class="btn btn-primary btn-full btn-lg mb-16"
+   style="text-decoration:none;display:flex;">
+  <span style="font-size:1.2rem;">+</span> 새 모임 만들기
+</a>
+
+<!-- My Rooms -->
+<div class="section-title">내가 만든 모임</div>
+{% if my_rooms %}
+  {% for room in my_rooms %}
+  <a href="{{ url_for('room', code=room.code) if not room.is_complete else url_for('result', code=room.code) }}"
+     class="room-card" style="display:flex;text-decoration:none;">
+    <div class="room-icon">🗓️</div>
+    <div class="room-info">
+      <div class="room-title">{{ room.title }}</div>
+      <div class="room-meta">
+        {{ room.month_name }} &nbsp;·&nbsp;
+        {{ room.submitted_count }}/{{ room.participant_count }}명 완료
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+      {% if room.is_complete %}
+        <span class="badge badge-success">완료</span>
+      {% elif room.submitted_count > 0 %}
+        <span class="badge badge-warning">진행중</span>
+      {% else %}
+        <span class="badge badge-gray">대기</span>
+      {% endif %}
+      <span class="room-arrow">›</span>
+    </div>
+  </a>
+  {% endfor %}
+{% else %}
+  <div class="empty-state">
+    <div class="empty-state-icon">📋</div>
+    <p>만든 모임이 없습니다.<br>위 버튼을 눌러 새 모임을 만들어보세요!</p>
+  </div>
+{% endif %}
+
+<!-- Joined Rooms -->
+{% if joined_rooms %}
+<div class="section-title" style="margin-top:24px;">참여 중인 모임</div>
+  {% for room in joined_rooms %}
+  <a href="{{ url_for('room', code=room.code) if not room.is_complete else url_for('result', code=room.code) }}"
+     class="room-card" style="display:flex;text-decoration:none;">
+    <div class="room-icon">👥</div>
+    <div class="room-info">
+      <div class="room-title">{{ room.title }}</div>
+      <div class="room-meta">
+        {{ room.month_name }} &nbsp;·&nbsp; 방장: {{ room.host.username }}
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+      {% if room.is_complete %}
+        <span class="badge badge-success">완료</span>
+      {% else %}
+        <span class="badge badge-primary">참여중</span>
+      {% endif %}
+      <span class="room-arrow">›</span>
+    </div>
+  </a>
+  {% endfor %}
+{% endif %}
+
+{% endblock %}

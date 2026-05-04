@@ -1,0 +1,236 @@
+{% extends "base.html" %}
+{% block title %}결과 — {{ room.title }}{% endblock %}
+
+{% block content %}
+
+<!-- Back -->
+<a href="{{ url_for('dashboard') }}" class="btn btn-ghost btn-sm" style="padding-left:0;margin-bottom:12px;">
+  ← 홈으로
+</a>
+
+<!-- Room Info -->
+<div class="card card-sm mb-16">
+  <div style="display:flex;align-items:center;gap:12px;">
+    <div class="room-icon" style="width:48px;height:48px;font-size:1.5rem;">
+      {% if room.is_complete %}🎉{% else %}⏳{% endif %}
+    </div>
+    <div>
+      <div style="font-size:1.1rem;font-weight:800;">{{ room.title }}</div>
+      <div class="text-muted text-sm">{{ room.month_name }}</div>
+    </div>
+  </div>
+</div>
+
+<!-- Status Banner -->
+{% if not room.is_complete %}
+<div class="card card-sm mb-16" style="background:var(--warning-light);border:1.5px solid #FCD34D;">
+  <div style="font-weight:700;color:#92400E;margin-bottom:4px;">⏳ 결과 집계 중</div>
+  <div class="text-sm" style="color:#92400E;">
+    {{ room.submitted_count }}/{{ room.participant_count }}명이 선택을 완료했습니다.
+    아직 <strong>{{ room.participant_count - room.submitted_count }}명</strong>이 선택 중입니다.
+  </div>
+  <div class="progress-bar" style="margin-top:10px;">
+    <div class="progress-fill"
+         style="width:{{ (room.submitted_count / room.participant_count * 100)|int }}%"></div>
+  </div>
+</div>
+{% endif %}
+
+<!-- Best Dates -->
+{% if best_dates %}
+<div class="card mb-16">
+  <div style="font-weight:800;font-size:1rem;margin-bottom:4px;">✅ 모두가 가능한 날</div>
+  <div class="text-sm text-muted mb-16">{{ room.participant_count }}명 전원이 가능한 날짜입니다</div>
+  <div class="best-dates-list">
+    {% for d in best_dates | sort %}
+      <div class="best-date-chip">{{ room.month }}월 {{ d }}일</div>
+    {% endfor %}
+  </div>
+</div>
+{% elif room.is_complete %}
+<div class="card mb-16" style="text-align:center;padding:24px;">
+  <div style="font-size:2rem;margin-bottom:8px;">😔</div>
+  <div style="font-weight:700;">모두가 가능한 날이 없어요</div>
+  <div class="text-sm text-muted mt-4">가장 많은 사람이 가능한 날을 달력에서 확인해보세요</div>
+</div>
+{% endif %}
+
+<!-- Heatmap Calendar -->
+<div class="calendar-wrap mb-16">
+  <div class="calendar-header">
+    <span class="calendar-title">{{ room.month_name }} 참여 현황</span>
+  </div>
+
+  <!-- Legend -->
+  <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-bottom:14px;">
+    <div style="display:flex;align-items:center;gap:4px;font-size:.75rem;color:var(--text-muted);">
+      <div style="width:16px;height:16px;border-radius:50%;background:var(--success);"></div> 전원 가능
+    </div>
+    <div style="display:flex;align-items:center;gap:4px;font-size:.75rem;color:var(--text-muted);">
+      <div style="width:16px;height:16px;border-radius:50%;background:#6EE7B7;"></div> 과반수 이상
+    </div>
+    <div style="display:flex;align-items:center;gap:4px;font-size:.75rem;color:var(--text-muted);">
+      <div style="width:16px;height:16px;border-radius:50%;background:var(--warning-light);border:1px solid #FCD34D;"></div> 일부 가능
+    </div>
+  </div>
+
+  <div class="calendar-grid" id="resultGrid"></div>
+  <div class="text-sm text-muted text-center mt-8" style="padding-top:8px;">날짜를 탭하면 누가 가능한지 확인할 수 있어요</div>
+</div>
+
+<!-- Day Detail Popup -->
+<div id="dayPopup" style="display:none;" class="card mb-16"
+     style="border:1.5px solid var(--primary-light);">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+    <div style="font-weight:700;" id="popupTitle"></div>
+    <button onclick="document.getElementById('dayPopup').style.display='none'"
+            style="border:none;background:none;color:var(--text-muted);font-size:1.2rem;cursor:pointer;padding:0 4px;">✕</button>
+  </div>
+  <div id="popupContent"></div>
+</div>
+
+<!-- Participants Detail -->
+<div class="card">
+  <div style="font-weight:700;margin-bottom:4px;">참여자별 선택 날짜</div>
+  <div class="text-sm text-muted mb-16">각 참여자가 선택한 날짜를 확인하세요</div>
+
+  {% for a in room.availabilities %}
+  <div style="padding:14px 0;border-bottom:1px solid var(--border);">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:{% if a.submitted and a.dates %}10px{% else %}0{% endif %};">
+      <div class="participant-avatar">{{ a.user.username[0] }}</div>
+      <div style="flex:1;">
+        <span style="font-weight:600;font-size:.95rem;">{{ a.user.username }}</span>
+        {% if a.user_id == room.host_id %}<span class="badge badge-primary" style="margin-left:6px;">방장</span>{% endif %}
+        {% if a.user_id == current_user.id %}<span class="text-muted text-sm"> (나)</span>{% endif %}
+      </div>
+      <div class="participant-status {% if a.submitted %}status-done{% else %}status-wait{% endif %}">
+        {% if a.submitted %}✓ {{ a.dates | length }}일{% else %}⏳ 대기{% endif %}
+      </div>
+    </div>
+
+    {% if a.submitted %}
+      {% if a.dates %}
+      <div style="display:flex;flex-wrap:wrap;gap:5px;padding-left:46px;">
+        {% for d in a.dates | sort %}
+        <span style="
+          display:inline-flex;align-items:center;justify-content:center;
+          width:34px;height:34px;border-radius:50%;font-size:.82rem;font-weight:600;
+          {% if d in best_dates %}
+            background:var(--success);color:#fff;box-shadow:0 2px 6px rgba(16,185,129,.35);
+          {% else %}
+            background:var(--primary-faint);color:var(--primary);
+          {% endif %}
+        ">{{ d }}</span>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="text-sm text-muted" style="padding-left:46px;">선택한 날짜가 없습니다</div>
+      {% endif %}
+    {% else %}
+      <div class="text-sm text-muted" style="padding-left:46px;">아직 선택하지 않았습니다</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+const YEAR  = {{ room.year }};
+const MONTH = {{ room.month }};
+const DAYS_IN_MONTH = {{ days_in_month }};
+const FIRST_DAY     = {{ first_day }};
+const TOTAL           = {{ room.participant_count }};
+const SUBMITTED_COUNT = {{ room.submitted_count }};
+const DATE_INFO       = {{ date_info | tojson }};
+const BEST_DATES      = new Set({{ best_dates | tojson }});
+const ALL_USERS       = {{ room.availabilities | selectattr('submitted') | map(attribute='user') | map(attribute='username') | list | tojson }};
+
+const DAY_NAMES = ['일','월','화','수','목','금','토'];
+
+function buildResultCalendar() {
+  const grid = document.getElementById('resultGrid');
+  if (!grid) return;
+
+  let html = '';
+  DAY_NAMES.forEach(d => {
+    html += `<div class="cal-day-name">${d}</div>`;
+  });
+
+  for (let i = 0; i < FIRST_DAY; i++) {
+    html += '<div class="cal-cell empty"></div>';
+  }
+
+  for (let day = 1; day <= DAYS_IN_MONTH; day++) {
+    const info  = DATE_INFO[day] || { count: 0, users: [] };
+    const count = info.count;
+    const ratio = TOTAL > 0 ? count / TOTAL : 0;
+
+    let heatClass = '';
+    if (count === 0) {
+      heatClass = '';
+    } else if (count === TOTAL) {
+      heatClass = 'heat-all';
+    } else if (ratio >= 0.5) {
+      heatClass = 'heat-high';
+    } else if (count > 0) {
+      heatClass = count / TOTAL >= 0.25 ? 'heat-mid' : 'heat-low';
+    }
+
+    const badge = count > 0
+      ? `<span class="count-badge">${count}</span>`
+      : '';
+
+    html += `<div class="cal-cell ${heatClass}" data-day="${day}" data-count="${count}">${day}${badge}</div>`;
+  }
+
+  grid.innerHTML = html;
+
+  grid.querySelectorAll('.cal-cell:not(.empty)').forEach(cell => {
+    cell.addEventListener('click', showDayDetail);
+  });
+}
+
+function showDayDetail(e) {
+  const day      = parseInt(e.currentTarget.dataset.day);
+  const info     = DATE_INFO[day] || { count: 0, users: [] };
+  const popup    = document.getElementById('dayPopup');
+  const titleEl  = document.getElementById('popupTitle');
+  const content  = document.getElementById('popupContent');
+
+  const availableUsers   = info.users;
+  const unavailableUsers = ALL_USERS.filter(u => !availableUsers.includes(u));
+
+  titleEl.textContent = `${MONTH}월 ${day}일 — ${info.count}/${SUBMITTED_COUNT}명 가능`;
+
+  let html = '';
+
+  if (availableUsers.length > 0) {
+    html += `
+      <div class="text-sm" style="font-weight:600;color:var(--success);margin-bottom:6px;">✓ 가능</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">
+        ${availableUsers.map(u => `<span class="badge badge-success">${u}</span>`).join('')}
+      </div>`;
+  }
+
+  if (unavailableUsers.length > 0) {
+    html += `
+      <div class="text-sm" style="font-weight:600;color:var(--text-muted);margin-bottom:6px;">✗ 불가 / 미선택</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+        ${unavailableUsers.map(u => `<span class="badge badge-gray">${u}</span>`).join('')}
+      </div>`;
+  }
+
+  if (!html) {
+    html = '<div class="text-sm text-muted">선택한 참여자가 없습니다.</div>';
+  }
+
+  content.innerHTML = html;
+  popup.style.display = 'block';
+  popup.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+buildResultCalendar();
+</script>
+{% endblock %}

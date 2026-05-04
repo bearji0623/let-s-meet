@@ -1,0 +1,254 @@
+{% extends "base.html" %}
+{% block title %}{{ room.title }} — 만날까?{% endblock %}
+
+{% block content %}
+
+<!-- Back -->
+<a href="{{ url_for('dashboard') }}" class="btn btn-ghost btn-sm" style="padding-left:0;margin-bottom:12px;">
+  ← 홈으로
+</a>
+
+<!-- Room Info -->
+<div class="card card-sm mb-16">
+  <div style="display:flex;align-items:center;gap:12px;">
+    <div class="room-icon" style="width:48px;height:48px;font-size:1.5rem;">🗓️</div>
+    <div>
+      <div style="font-size:1.1rem;font-weight:800;">{{ room.title }}</div>
+      <div class="text-muted text-sm">{{ room.month_name }}</div>
+    </div>
+  </div>
+</div>
+
+<!-- Progress -->
+<div class="card card-sm mb-16">
+  <div class="progress-wrap">
+    <div class="progress-label">
+      <span>참여 현황</span>
+      <span><strong>{{ room.submitted_count }}</strong> / {{ room.participant_count }}명 완료</span>
+    </div>
+    <div class="progress-bar">
+      <div class="progress-fill {% if room.is_complete %}complete{% endif %}"
+           style="width:{{ (room.submitted_count / room.participant_count * 100)|int }}%"></div>
+    </div>
+  </div>
+
+  <ul class="participant-list" id="participantList">
+    {% for a in room.availabilities %}
+    <li class="participant-item">
+      <div class="participant-avatar">{{ a.user.username[0] }}</div>
+      <div class="participant-name">
+        {{ a.user.username }}
+        {% if a.user_id == room.host_id %}<span class="badge badge-primary" style="margin-left:4px;">방장</span>{% endif %}
+        {% if a.user_id == current_user.id %}<span class="text-muted text-sm"> (나)</span>{% endif %}
+      </div>
+      <div class="participant-status {% if a.submitted %}status-done{% else %}status-wait{% endif %}">
+        {% if a.submitted %}✓ 완료{% else %}⏳ 대기{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+    {% set pending = room.participant_count - room.availabilities|length %}
+    {% for _ in range(pending) %}
+    <li class="participant-item" style="opacity:.45;">
+      <div class="participant-avatar" style="background:#F3F4F6;color:#9CA3AF;">?</div>
+      <div class="participant-name text-muted">미참여</div>
+      <div class="participant-status status-wait">대기</div>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+
+<!-- Invite Banner -->
+{% set joined_count = room.availabilities|length %}
+{% if joined_count < room.participant_count %}
+<div class="invite-banner mb-16">
+  <div class="text-sm text-muted">친구에게 아래 링크를 공유하세요</div>
+  <div class="invite-code">{{ room.code }}</div>
+  <div class="invite-url" id="inviteUrl">{{ request.host_url }}room/{{ room.code }}</div>
+  <button class="btn btn-secondary btn-sm" onclick="copyInvite()">🔗 초대 링크 복사</button>
+</div>
+{% endif %}
+
+<!-- Calendar Section -->
+{% if avail.submitted %}
+<div class="card" style="text-align:center;">
+  <div style="font-size:2rem;margin-bottom:8px;">✅</div>
+  <div style="font-weight:700;font-size:1rem;margin-bottom:4px;">날짜 선택 완료!</div>
+  <div class="text-muted text-sm">다른 참여자들이 선택을 완료하면 결과를 확인할 수 있어요.</div>
+  <hr class="divider">
+  <button class="btn btn-ghost btn-sm" id="editBtn" onclick="cancelSubmit()">선택 날짜 수정하기</button>
+</div>
+{% else %}
+<div class="calendar-wrap">
+  <div class="calendar-header">
+    <span class="calendar-title">{{ room.month_name }} 가능한 날짜 선택</span>
+  </div>
+  <div class="calendar-grid" id="calGrid"></div>
+</div>
+
+<div class="card card-sm mb-16" id="selectionInfo" style="display:none;">
+  <div class="text-sm" style="color:var(--primary);font-weight:600;">
+    선택된 날짜: <span id="selectionCount">0</span>일
+    <span id="selectionList" style="color:var(--text-muted);font-weight:400;"></span>
+  </div>
+</div>
+
+<button class="btn btn-primary btn-full btn-lg" id="submitBtn" onclick="submitDates()" disabled>
+  날짜 선택 완료
+</button>
+<p class="text-sm text-muted text-center mt-8">가능한 날짜를 모두 선택한 후 완료 버튼을 눌러주세요</p>
+{% endif %}
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+const YEAR  = {{ room.year }};
+const MONTH = {{ room.month }};
+const DAYS_IN_MONTH = {{ days_in_month }};
+const FIRST_DAY     = {{ first_day }};   // 0=Sun in Korean week (일월화수목금토)
+const SAVED_DATES   = {{ avail.dates | tojson }};
+const ROOM_CODE     = "{{ room.code }}";
+
+const DAY_NAMES = ['일','월','화','수','목','금','토'];
+const MONTHS_KR = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'];
+
+let selected = new Set(SAVED_DATES);
+
+function buildCalendar() {
+  const grid = document.getElementById('calGrid');
+  if (!grid) return;
+
+  let html = '';
+  DAY_NAMES.forEach((d, i) => {
+    html += `<div class="cal-day-name">${d}</div>`;
+  });
+
+  for (let i = 0; i < FIRST_DAY; i++) {
+    html += '<div class="cal-cell empty"></div>';
+  }
+
+  for (let day = 1; day <= DAYS_IN_MONTH; day++) {
+    const isSel = selected.has(day);
+    html += `<div class="cal-cell${isSel ? ' selected' : ''}" data-day="${day}">${day}</div>`;
+  }
+
+  grid.innerHTML = html;
+
+  grid.querySelectorAll('.cal-cell:not(.empty)').forEach(cell => {
+    cell.addEventListener('click', toggleDay);
+  });
+
+  updateSelectionInfo();
+}
+
+function toggleDay(e) {
+  const day = parseInt(e.currentTarget.dataset.day);
+  if (selected.has(day)) {
+    selected.delete(day);
+    e.currentTarget.classList.remove('selected');
+  } else {
+    selected.add(day);
+    e.currentTarget.classList.add('selected');
+  }
+  updateSelectionInfo();
+}
+
+function updateSelectionInfo() {
+  const infoBox = document.getElementById('selectionInfo');
+  const countEl = document.getElementById('selectionCount');
+  const listEl  = document.getElementById('selectionList');
+  const submitBtn = document.getElementById('submitBtn');
+
+  if (!infoBox) return;
+
+  const sorted = [...selected].sort((a, b) => a - b);
+  const count = sorted.length;
+
+  countEl.textContent = count;
+  listEl.textContent  = count > 0 ? `  (${sorted.map(d => d + '일').join(', ')})` : '';
+  infoBox.style.display = count > 0 ? 'block' : 'none';
+  submitBtn.disabled = count === 0;
+}
+
+function submitDates() {
+  const btn = document.getElementById('submitBtn');
+  btn.disabled = true;
+  btn.textContent = '전송 중...';
+
+  fetch(`/room/${ROOM_CODE}/submit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dates: [...selected] })
+  })
+  .then(r => r.json())
+  .then(data => {
+    if (data.success) {
+      if (data.all_done) {
+        window.location.href = data.redirect;
+      } else {
+        window.location.reload();
+      }
+    } else {
+      btn.disabled = false;
+      btn.textContent = '날짜 선택 완료';
+      showToast('오류가 발생했습니다. 다시 시도해주세요.');
+    }
+  })
+  .catch(() => {
+    btn.disabled = false;
+    btn.textContent = '날짜 선택 완료';
+    showToast('네트워크 오류가 발생했습니다.');
+  });
+}
+
+function cancelSubmit() {
+  fetch(`/room/${ROOM_CODE}/unsubmit`, { method: 'POST' })
+    .then(r => r.json())
+    .then(data => {
+      if (data.success) window.location.reload();
+      else showToast(data.message || '수정할 수 없습니다.');
+    });
+}
+
+function copyInvite() {
+  const url = document.getElementById('inviteUrl').textContent.trim();
+  copyToClipboard(url, '초대 링크가 복사되었습니다!');
+}
+
+// Poll for status updates
+function pollStatus() {
+  fetch(`/room/${ROOM_CODE}/status`)
+    .then(r => r.json())
+    .then(data => {
+      if (data.is_complete) {
+        window.location.href = `/room/${ROOM_CODE}/result`;
+        return;
+      }
+      renderParticipants(data.participants);
+      setTimeout(pollStatus, 5000);
+    })
+    .catch(() => setTimeout(pollStatus, 10000));
+}
+
+function renderParticipants(participants) {
+  const list = document.getElementById('participantList');
+  if (!list) return;
+  list.querySelectorAll('.participant-item').forEach((el, i) => {
+    if (participants[i]) {
+      const statusEl = el.querySelector('.participant-status');
+      if (statusEl) {
+        statusEl.className = 'participant-status ' + (participants[i].submitted ? 'status-done' : 'status-wait');
+        statusEl.textContent = participants[i].submitted ? '✓ 완료' : '⏳ 대기';
+      }
+    }
+  });
+}
+
+buildCalendar();
+
+// Start polling only if user hasn't submitted yet
+{% if not avail.submitted %}
+setTimeout(pollStatus, 5000);
+{% endif %}
+</script>
+{% endblock %}
